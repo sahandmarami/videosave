@@ -49,7 +49,7 @@
         <button id="pasteBtn" type="button" class="ghost-btn">چسباندن</button>
       </div>
       <button id="fetchBtn" type="submit" class="primary-btn">دریافت اطلاعات</button>
-      <p class="mode-note" id="modeNote">حالت استاتیک (مثل GitHub Pages): پردازش لینک در مرورگر شما با سرویس‌های عمومی انجام می‌شود؛ برای کیفیت‌ها و خروجی MP3 کامل، بک‌اند خودتان را در تنظیمات وارد کنید.</p>
+      <p class="mode-note" id="modeNote">حالت استاتیک (مثل GitHub Pages): پردازش لینک در مرورگر شما انجام می‌شود — برای پینترست کامل کار می‌کند؛ برای اینستاگرام ویدیوهای عمومی هم دانلود می‌دهد و اگر نشد، پیش‌نمایش و سرویس‌های جایگزین پیشنهاد می‌شود. برای کیفیت‌ها و MP3 کامل، بک‌اند خودتان را در تنظیمات وارد کنید.</p>
     </form>
 
     <div id="history" class="history" hidden>
@@ -64,7 +64,7 @@
       <div class="spinner" aria-hidden="true"></div>
       <div class="loader-text">
         <strong>در حال دریافت اطلاعات ویدیو…</strong>
-        <span>ممکن است چند ثانیه طول بکشد.</span>
+        <span id="statusLine">ممکن است چند ثانیه طول بکشد.</span>
       </div>
     </div>
 
@@ -72,6 +72,22 @@
       <strong>خطا</strong>
       <p id="errorMsg" dir="auto"></p>
       <p id="errorHint" class="hint" hidden></p>
+    </div>
+
+    <div id="altBox" class="card alt-box" hidden>
+      <strong>راه‌های جایگزین</strong>
+      <p class="hint">اگر دانلود خودکار کار نکرد، از این راه‌ها استفاده کنید:</p>
+      <div id="altList" class="alt-list" hidden></div>
+    </div>
+
+    <div id="embedBox" class="card embed-box" hidden>
+      <h3>پیش‌نمایش پست</h3>
+      <iframe id="embedFrame" loading="lazy" referrerpolicy="no-referrer" allowfullscreen></iframe>
+    </div>
+
+    <div id="progressWrap" class="card progress-wrap" hidden>
+      <span id="progressLabel">در حال دانلود…</span>
+      <div class="progress-track"><div id="progressBar" class="progress-fill"></div></div>
     </div>
 
     <section id="result" class="card result" hidden>

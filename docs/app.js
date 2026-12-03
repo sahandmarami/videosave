@@ -8,6 +8,7 @@ const els = {
   paste: $('#pasteBtn'),
   fetch: $('#fetchBtn'),
   loader: $('#loader'),
+  statusLine: $('#statusLine'),
   errorBox: $('#errorBox'),
   errorMsg: $('#errorMsg'),
   errorHint: $('#errorHint'),
@@ -19,6 +20,13 @@ const els = {
   uploaderBadge: $('#uploaderBadge'),
   formatList: $('#formatList'),
   dlNote: $('#dlNote'),
+  progressWrap: $('#progressWrap'),
+  progressBar: $('#progressBar'),
+  progressLabel: $('#progressLabel'),
+  embedBox: $('#embedBox'),
+  embedFrame: $('#embedFrame'),
+  altBox: $('#altBox'),
+  altList: $('#altList'),
   history: $('#history'),
   historyList: $('#historyList'),
   clearHistory: $('#clearHistory'),
@@ -41,12 +49,39 @@ let busy = false;
 const api = (p) => API_BASE + p;
 
 // ---------- ابزارها ----------
-function guessPlatform(url) {
-  try {
-    const h = new URL(url).hostname.replace(/^www\./, '');
-    if (h.includes('instagram') || h.endsWith('instagr.am')) return 'instagram';
-    if (h.includes('pinterest') || h === 'pin.it') return 'pinterest';
-  } catch { /* لینک خراب */ }
+function htmlUnescape(s) {
+  const ta = document.createElement('textarea');
+  ta.innerHTML = s;
+  return ta.value;
+}
+
+function jsUnescape(s) {
+  return s
+    .replace(/\\u0026/g, '&')
+    .replace(/\\u003F/g, '?')
+    .replace(/\\\//g, '/')
+    .replace(/&amp;/g, '&');
+}
+
+function parseInput(url) {
+  let u;
+  try { u = new URL(url); } catch { return null; }
+  const h = u.hostname.replace(/^www\.|^m\./, '');
+  if (h.includes('instagram') || h.endsWith('instagr.am') || h.includes('ddinstagram')) {
+    const m = u.pathname.match(/\/(reels?|p|tv)\/([A-Za-z0-9_-]+)/);
+    if (m) return { platform: 'instagram', type: m[1].startsWith('reel') ? 'reel' : 'post', code: m[2] };
+    return { platform: 'instagram' };
+  }
+  if (h === 'pin.it' || h.endsWith('.pin.it')) {
+    const m = u.pathname.match(/^\/([A-Za-z0-9]+)/);
+    if (m) return { platform: 'pinterest', short: m[1] };
+    return { platform: 'pinterest' };
+  }
+  if (h.includes('pinterest')) {
+    const m = u.pathname.match(/\/pin\/(\d{5,25})/);
+    if (m) return { platform: 'pinterest', pinId: m[1] };
+    return { platform: 'pinterest' };
+  }
   return null;
 }
 
@@ -63,42 +98,8 @@ function fmtDur(sec) {
   return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 }
 
-const ERROR_MAP = [
-  {
-    re: /login|cookie|checkpoint|challenge|rate.?limit|429/i,
-    fa: 'این پلتفرم اجازه دسترسی مستقیم نداد یا محدودیت موقت اعمال شده است.',
-    hint: 'برای اینستاگرام معمولاً باید کوکی مرورگر را روی سرور تنظیم کنید — راهنمای بخش «کوکی اینستاگرام» در README را ببینید.',
-  },
-  {
-    re: /unsupported|no video|not a video/i,
-    fa: 'این لینک شامل ویدیو نیست یا پشتیبانی نمی‌شود.',
-    hint: 'فقط لینک پین پینترست یا پست / ریلز / IGTV اینستاگرام پذیرفته می‌شود.',
-  },
-  {
-    re: /private|removed|unavailable|not available|deleted/i,
-    fa: 'ویدیو در دسترس نیست؛ احتمالاً حذف شده یا خصوصی است.',
-    hint: '',
-  },
-  {
-    re: /ffmpeg/i,
-    fa: 'برای خروجی MP3 باید ffmpeg روی سرور نصب باشد.',
-    hint: 'روی سرور: apt install ffmpeg یا در داکر از تصویر آماده‌ی این ریپو استفاده کنید.',
-  },
-  {
-    re: /ENOENT|not found|spawn|command/i,
-    fa: 'yt-dlp روی سرور نصب نیست یا در PATH در دسترس نیست.',
-    hint: 'روی سرور اجرا کنید: pip3 install -U yt-dlp',
-  },
-];
-
-function friendlyError(raw) {
-  for (const m of ERROR_MAP) {
-    if (m.re.test(raw || '')) return { msg: m.fa, hint: m.hint };
-  }
-  return { msg: raw || 'خطای ناشناخته‌ای رخ داد.', hint: '' };
-}
-
 function showError(msg, hint) {
+  els.loader.hidden = true;
   els.result.hidden = true;
   els.errorBox.hidden = false;
   els.errorMsg.textContent = msg;
@@ -110,9 +111,26 @@ function showError(msg, hint) {
   }
 }
 
-function hideMessages() {
-  els.errorBox.hidden = true;
-  els.loader.hidden = true;
+function showAlt(items) {
+  const has = items && items.length;
+  els.altBox.hidden = !has;
+  if (has) {
+    els.altList.hidden = false;
+    els.altList.replaceChildren(...items.map((it) => {
+    const a = document.createElement('a');
+    a.className = 'alt-btn';
+    a.href = it.url;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.textContent = it.label;
+    if (it.copy) {
+      a.addEventListener('click', () => {
+        navigator.clipboard.writeText(currentUrl).catch(() => {});
+      });
+    }
+    return a;
+  }));
+  }
 }
 
 // ---------- تاریخچه ----------
@@ -152,11 +170,17 @@ els.clearHistory.addEventListener('click', () => {
   renderHistory();
 });
 
+// ---------- وضعیت مراحل ----------
+function setStatus(text) {
+  els.statusLine.textContent = text || '';
+}
+
 // ---------- حالت API (بک‌اند شخصی) ----------
 async function resolveUrl(url) {
   els.result.hidden = true;
   els.errorBox.hidden = true;
   els.loader.hidden = false;
+  setStatus('درخواست به بک‌اند شخصی…');
 
   const controller = new AbortController();
   const t = setTimeout(() => controller.abort(), 90000);
@@ -169,8 +193,7 @@ async function resolveUrl(url) {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.ok) {
-      const fe = friendlyError(data.error);
-      showError(fe.msg, fe.hint);
+      showError(data && data.error ? data.error : 'پاسخ نامعتبر از سرور.', 'بک‌اند خودتان را با yt-dlp به‌روز نگه دارید.');
       return null;
     }
     return data;
@@ -188,144 +211,301 @@ async function resolveUrl(url) {
 }
 
 // ---------- حالت بدون سرور (GitHub Pages) ----------
-// زنجیره تلاش: نمونه‌های عمومی Cobalt و سپس (فقط پینترست) API رسمی از طریق پروکسی‌های GET با CORS باز.
-const COBALT_LIST = [
-  'https://dwnld.nichind.dev/',
-  'https://cobalt-backend.canine.tools/',
-  'https://api.cobalt.tools/',
+// همان کاری که سایت‌های مشابه می‌کنند، فقط در مرورگر:
+//   ۱) لینک کوتاه pin.it با سرویس unshorten باز می‌شود
+//   ۲) صفحه پین / صفحه embed اینستاگرام از طریق چند پروکسی CORS موازی خوانده می‌شود
+//   ۳) لینک مستقیم MP4 از داخل HTML استخراج و با نوار پیشرفت دانلود می‌شود
+// نکته: cobalt از مرورگر قابل استفاده نیست (preflight CORS ندارد)؛ فقط بک‌اند شخصی.
+const RAW_PROXIES = [
+  { name: 'allorigins', wrap: (u) => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u) },
+  { name: 'codetabs', wrap: (u) => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u) },
+  { name: 'cors.eu.org', wrap: (u) => 'https://cors.eu.org/' + u },
+  { name: 'cors.lol', wrap: (u) => 'https://api.cors.lol/?url=' + encodeURIComponent(u) },
+  { name: 'cors-workers', wrap: (u) => 'https://test.cors.workers.dev/?' + u },
+  { name: 'thingproxy', wrap: (u) => 'https://thingproxy.freeboard.io/fetch/' + u },
+  { name: 'allorigins-json', wrap: (u) => 'https://api.allorigins.win/get?url=' + encodeURIComponent(u), json: true },
+  { name: 'whateverorigin', wrap: (u) => 'https://whateverorigin.org/get?url=' + encodeURIComponent(u), json: true },
 ];
 
-const GET_PROXY_LIST = [
-  (u) => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u),
-  (u) => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u),
-  (u) => 'https://test.cors.workers.dev/?' + u,
-  (u) => 'https://corsproxy.io/?url=' + encodeURIComponent(u),
-];
+const FAST_PROXY_KEY = 'videosave_fast_proxy';
 
-async function cobaltResolve(url, mode) {
-  for (const base of COBALT_LIST) {
-    try {
-      const r = await fetch(base, {
-        method: 'POST',
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url, downloadMode: mode, filenameStyle: 'basic' }),
-        signal: AbortSignal.timeout(45000),
-      });
-      let d = null;
-      try { d = await r.json(); } catch { continue; }
-      if (d && (d.status === 'tunnel' || d.status === 'redirect') && d.url) {
-        return { url: d.url };
-      }
-    } catch { /* نمونه بعدی */ }
+function rememberFastProxy(name) {
+  if (name) localStorage.setItem(FAST_PROXY_KEY, name);
+}
+
+function fastProxy() {
+  const n = localStorage.getItem(FAST_PROXY_KEY);
+  if (!n) return null;
+  return RAW_PROXIES.find((p) => p.name === n) || null;
+}
+
+// یک URL را از طریق همه پروکسی‌ها «موازی» می‌خواند؛ اولین پاسخ معتبر برنده است.
+// اگر همه شکست خوردند، یک بار دیگر (پس از مکث کوتاه) از اول تلاش می‌کنیم؛
+// چون ۵xx شدن لحظه‌ای این سرویس‌ها معمولاً چند ثانیه‌ای رفع می‌شود.
+function raceProxiesOnce(target, validate, timeoutMs) {
+  const t = timeoutMs || 32000;
+  const order = [];
+  const fp = fastProxy();
+  if (fp) order.push(fp);
+  order.push(...RAW_PROXIES.filter((p) => !fp || p.name !== fp.name));
+
+  const tasks = order.map(async (p) => {
+    setStatus('در حال دریافت از طریق سرویس‌های پروکسی (' + p.name + ' هم‌زمان)…');
+    const r = await fetch(p.wrap(target), { signal: AbortSignal.timeout(t) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    let text = await r.text();
+    if (p.json) {
+      const j = JSON.parse(text);
+      text = (j && typeof j.contents === 'string') ? j.contents : '';
+    }
+    if (!text || text.length < 400) throw new Error('پاسخ کوتاه');
+    if (validate && !validate(text)) throw new Error('محتوای نامعتبر');
+    rememberFastProxy(p.name);
+    return text;
+  });
+  return Promise.any(tasks);
+}
+
+async function raceProxies(target, validate, timeoutMs) {
+  try {
+    return await raceProxiesOnce(target, validate, timeoutMs);
+  } catch {
+    await new Promise((r) => setTimeout(r, 2500));
+    return raceProxiesOnce(target, validate, timeoutMs);
+  }
+}
+
+// ---------- پینترست ----------
+function pickBestPinVideo(urls) {
+  const list = [...new Set(urls)]
+    .map((u) => {
+      const m = u.match(/_(\d{3,4})[wp]\.mp4/) || u.match(/_(\d{3,4})[wp]_/);
+      return { url: u, q: m ? parseInt(m[1], 10) : 0 };
+    })
+    .filter((v) => v.url && !/_audio/.test(v.url) && /\.mp4($|\?)/.test(v.url));
+  if (!list.length) return null;
+  list.sort((a, b) => b.q - a.q);
+  return list[0];
+}
+
+function metaFromHtml(html, prop) {
+  const m = html.match(new RegExp('<meta[^>]+(?:property|name)="' + prop + '"[^>]+content="([^"]*)"')) ||
+            html.match(new RegExp('<meta[^>]+content="([^"]*)"[^>]+(?:property|name)="' + prop + '"'));
+  return m ? htmlUnescape(m[1]) : null;
+}
+
+// لینک کوتاه pin.it → شناسه کامل پین
+async function resolvePinId(input) {
+  if (input.pinId) return input.pinId;
+  if (!input.short) return null;
+
+  setStatus('بازکردن لینک کوتاه pin.it…');
+  try {
+    const r = await fetch('https://unshorten.me/s/https://pin.it/' + input.short, {
+      signal: AbortSignal.timeout(15000),
+    });
+    if (r.ok) {
+      const txt = await r.text();
+      const m = txt.match(/pin\/(\d{5,25})/);
+      if (m) return m[1];
+    }
+  } catch { /* از طریق پروکسی تلاش می‌کنیم */ }
+
+  const text = await raceProxies(
+    'https://api.pinterest.com/url_shortener/' + input.short + '/redirect/',
+    (t) => /pin\/\d{5,25}/.test(t) || /v1\.pinimg\.com/.test(t),
+    20000,
+  ).catch(() => null);
+  if (text) {
+    const m = text.match(/pin\/(\d{5,25})/);
+    if (m) return m[1];
   }
   return null;
 }
 
-const PIN_ID_RE = /pin\/(\d{5,25})/;
+async function pinterestScrape(pinId) {
+  const html = await raceProxies(
+    'https://www.pinterest.com/pin/' + pinId + '/',
+    (t) => /v1\.pinimg\.com\/videos\/[^"\s\\<>]+\.mp4/.test(jsUnescape(t)) || /<meta[^>]+og:title/.test(t),
+  ).catch(() => null);
+  if (!html) return null;
+  const flat = jsUnescape(html);
+  const videos = [...flat.matchAll(/https:\/\/v1\.pinimg\.com\/videos\/[^"\s\\<>]+\.mp4/g)].map((m) => m[0]);
+  const best = pickBestPinVideo(videos);
+  if (!best) return null;
+  return {
+    title: metaFromHtml(flat, 'og:title') || 'ویدیوی پینترست',
+    thumb: metaFromHtml(flat, 'og:image'),
+    videoUrl: best.url,
+    height: best.q,
+  };
+}
 
-async function pinResourceResolve(url) {
-  const m = url.match(PIN_ID_RE);
-  if (!m) return null;
-  const pinId = m[1];
+async function pinterestPinResource(pinId) {
   const pinApi = 'https://www.pinterest.com/resource/PinResource/get/?data=' +
     encodeURIComponent(JSON.stringify({ options: { field_set_key: 'unauth_react_main_pin', id: pinId } }));
-  // هدر PWS لازم است؛ فقط پروکسی‌هایی که هدرها را فوروارد می‌کنند موفق می‌شوند.
-  for (const wrap of GET_PROXY_LIST) {
-    try {
-      const r = await fetch(wrap(pinApi), {
-        signal: AbortSignal.timeout(45000),
-        headers: { 'X-Pinterest-PWS-Handler': 'www/[username].js' },
-      });
-      if (!r.ok) continue;
-      const d = await r.json();
-      const data = (d && d.resource_response && d.resource_response.data) || (d && d.data) || null;
-      if (!data) continue;
-      const vl = (data.videos && data.videos.video_list) || {};
-      let best = null;
-      for (const k of Object.keys(vl)) {
-        const v = vl[k] || {};
-        if (!v.url || !/\.mp4($|\?)/.test(v.url)) continue; // فقط MP4 مستقیم؛ HLS به Blob تبدیل نمی‌شود
-        const h = v.height || 0;
-        if (!best || h > best.h) best = { url: v.url, h };
-      }
-      const imgs = data.images || {};
-      let thumb = null;
-      for (const k of Object.keys(imgs)) {
-        const im = imgs[k] || {};
-        if (im.url && (!thumb || (im.height || 0) > thumb.h)) thumb = { url: im.url, h: im.height || 0 };
-      }
-      if (best) {
-        return {
-          title: data.title || data.grid_title || data.seo_title || 'ویدیوی پینترست',
-          thumb: thumb && thumb.url,
-          videoUrl: best.url,
-          height: best.h,
-        };
-      }
-    } catch { /* پروکسی بعدی */ }
-  }
-  return null;
-}
-
-// رندر r.jina.ai (از IP خانگی معمولاً بدون احراز هویت کار می‌کند): صفحه پین را با جاوااسکریپت رندر می‌کند.
-async function jinaResolve(url) {
+  const text = await raceProxies(pinApi, (t) => {
+    try { return !!(JSON.parse(t).resource_response); } catch { return false; }
+  }, 25000).catch(() => null);
+  if (!text) return null;
   try {
-    const r = await fetch('https://r.jina.ai/' + url, {
-      signal: AbortSignal.timeout(60000),
-      headers: { Accept: 'text/plain' },
-    });
-    if (!r.ok) return null;
-    const text = await r.text();
-    const vids = (text.match(/https:\/\/v1\.pinimg\.com\/videos\/[^"\s\\)]+\.mp4/g) || [])
-      .filter((u2) => !/_audio/.test(u2));
-    if (!vids.length) return null;
-    const t = text.match(/^Title: (.+)$/m);
+    const d = JSON.parse(text);
+    const data = (d && d.resource_response && d.resource_response.data) || null;
+    if (!data) return null;
+    const vl = (data.videos && data.videos.video_list) || {};
+    const urls = Object.keys(vl).map((k) => vl[k] && vl[k].url).filter(Boolean);
+    const best = pickBestPinVideo(urls);
+    if (!best) return null;
+    const imgs = data.images || {};
+    let thumb = null;
+    for (const k of Object.keys(imgs)) {
+      const im = imgs[k] || {};
+      if (im.url && (!thumb || (im.height || 0) > (thumb.h || 0))) thumb = { url: im.url, h: im.height || 0 };
+    }
     return {
-      title: t ? t[1] : 'ویدیوی پینترست',
-      thumb: null,
-      videoUrl: vids.sort((a2, b2) => b2.length - a2.length)[0],
-      height: 0,
+      title: data.title || data.grid_title || data.seo_title || 'ویدیوی پینترست',
+      thumb: thumb && thumb.url,
+      videoUrl: best.url,
+      height: best.q,
     };
-  } catch {
-    return null;
-  }
+  } catch { return null; }
 }
 
-async function clientResolve(url) {
-  const viaCobalt = await cobaltResolve(url, 'auto');
-  if (viaCobalt) return { cobalt: viaCobalt };
-  if (guessPlatform(url) === 'pinterest') {
-    const pin = (await pinResourceResolve(url)) || (await jinaResolve(url));
-    if (pin) return { pin };
+async function pinterestResolve(input) {
+  const pinId = await resolvePinId(input);
+  if (!pinId) return null;
+  return (await pinterestScrape(pinId)) || (await pinterestPinResource(pinId));
+}
+
+// ---------- اینستاگرام ----------
+function igExtractFromEmbed(html) {
+  const flat = jsUnescape(html);
+  let videoUrl = null;
+  let m = flat.match(/"video_url"\s*:\s*"([^"]+)"/);
+  if (m) videoUrl = m[1];
+  if (!videoUrl) {
+    m = flat.match(/"video_versions"\s*:\s*\[[\s\S]{0,400}?"url"\s*:\s*"([^"]+)"/);
+    if (m) videoUrl = m[1];
+  }
+  if (!videoUrl) {
+    m = flat.match(/og:video[^>]+content="([^"]+\.mp4[^"]*)"/);
+    if (m) videoUrl = m[1];
+  }
+  if (!videoUrl) return null;
+  return {
+    videoUrl: htmlUnescape(videoUrl),
+    title: (metaFromHtml(flat, 'og:title') || 'ویدیوی اینستاگرام').replace(/\s*[·—]\s*See Instagram.*$/i, '').trim() || 'ویدیوی اینستاگرام',
+    thumb: metaFromHtml(flat, 'og:image'),
+  };
+}
+
+async function instagramResolve(input, fullUrl) {
+  if (!input.code) return null;
+  const path = input.type === 'reel' ? 'reel' : 'p';
+
+  // ۱) صفحه embed عمومی اینستاگرام (گاهی داده ویدیو داخلش هست)
+  setStatus('خواندن صفحه اینستاگرام از طریق پروکسی‌ها…');
+  const embed = await raceProxies(
+    'https://www.instagram.com/' + path + '/' + input.code + '/embed/captioned/',
+    (t) => /video_url|video_versions|og:video/.test(jsUnescape(t)),
+    25000,
+  ).catch(() => null);
+  if (embed) {
+    const got = igExtractFromEmbed(embed);
+    if (got) return got;
+  }
+
+  // ۲) سرویس‌های og-proxy اینستاگرام
+  for (const host of ['www.ddinstagram.com', 'www.kkinstagram.com']) {
+    const html = await raceProxies(
+      'https://' + host + '/' + path + '/' + input.code + '/',
+      (t) => /og:video|video_url|playable_url/.test(jsUnescape(t)),
+      20000,
+    ).catch(() => null);
+    if (!html) continue;
+    const flat = jsUnescape(html);
+    const m = flat.match(/og:video(?:\s*:\s*[a-z_]*url)?[^>]+content="([^"]+)"/) ||
+              flat.match(/"(?:video_url|playable_url)"\s*:\s*"([^"]+)"/);
+    if (m && m[1]) {
+      return {
+        videoUrl: htmlUnescape(m[1]),
+        title: metaFromHtml(flat, 'og:title') || 'ویدیوی اینستاگرام',
+        thumb: metaFromHtml(flat, 'og:image'),
+      };
+    }
   }
   return null;
 }
 
-async function saveViaBlob(url, ext) {
-  const r = await fetch(url, { signal: AbortSignal.timeout(600000) });
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  const b = await r.blob();
-  const o = URL.createObjectURL(b);
+// ---------- رزولوشن کلاینت ----------
+async function clientResolve(url, input) {
+  if (input.platform === 'pinterest') {
+    return { pin: await pinterestResolve(input) };
+  }
+  return { ig: await instagramResolve(input, url) };
+}
+
+// ---------- دانلود از طریق پروکسی با نوار پیشرفت ----------
+async function downloadBlob(mediaUrl, filename) {
+  els.progressWrap.hidden = false;
+  els.progressBar.style.width = '0%';
+  els.progressLabel.textContent = 'شروع دانلود…';
+
+  // اول پروکسی سریع (از تلاش‌های قبل)، بعد بقیه؛ آخرین تلاش مستقیم (اگر CDN روزی CORS داد)
+  const fp = fastProxy();
+  const chain = [];
+  if (fp) chain.push(fp);
+  chain.push(...RAW_PROXIES.filter((p) => !fp || p.name !== fp.name));
+  chain.push({ name: 'مستقیم', wrap: (u) => u });
+
+  for (const p of chain) {
+    try {
+      els.progressLabel.textContent = 'دانلود از طریق ' + p.name + '…';
+      const r = await fetch(p.wrap(mediaUrl), { signal: AbortSignal.timeout(300000) });
+      if (!r.ok) continue;
+      const total = parseInt(r.headers.get('content-length') || '0', 10);
+      if (!r.body) {
+        const b = await r.blob();
+        saveBlob(b, filename);
+        return true;
+      }
+      const reader = r.body.getReader();
+      const chunks = [];
+      let loaded = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        loaded += value.length;
+        const pct = total ? Math.min(99, Math.round((loaded / total) * 100)) : null;
+        els.progressLabel.textContent = total
+          ? 'در حال دانلود… ' + pct + '% (' + sizeLabel(loaded) + ')'
+          : 'در حال دانلود… ' + sizeLabel(loaded);
+        els.progressBar.style.width = pct ? pct + '%' : '50%';
+      }
+      saveBlob(new Blob(chunks, { type: 'video/mp4' }), filename);
+      els.progressLabel.textContent = 'انجام شد ✓';
+      els.progressBar.style.width = '100%';
+      setTimeout(() => { els.progressWrap.hidden = true; }, 2500);
+      return true;
+    } catch { /* تلاش بعدی */ }
+  }
+  els.progressWrap.hidden = true;
+  return false;
+}
+
+function saveBlob(blob, filename) {
+  const o = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = o;
-  a.download = (currentTitle.replace(/[\\/:*?"<>|]/g, ' ').trim() || 'video') + '.' + ext;
+  a.download = filename;
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(o), 60000);
+  setTimeout(() => URL.revokeObjectURL(o), 120000);
 }
 
 // ---------- رندر نتیجه ----------
-function downloadUrl(formatId, ext) {
-  const sp = new URLSearchParams({
-    url: currentUrl,
-    format_id: formatId,
-    filename: currentTitle,
-    ext,
-  });
-  return api('/api/download') + '?' + sp.toString();
-}
-
 const DL_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0l-4-4m4 4l4-4"/><path d="M5 20h14"/></svg>';
 
 function buildRow(label, formatId, ext, filesize, hasAudio, audioFlag, opts) {
@@ -368,29 +548,28 @@ function buildRow(label, formatId, ext, filesize, hasAudio, audioFlag, opts) {
   const a = document.createElement('a');
   a.className = 'dl-btn';
   a.innerHTML = DL_ICON + ' دانلود';
-  a.setAttribute('download', currentTitle + '.' + ext);
+  a.setAttribute('download', (currentTitle || 'video') + '.' + ext);
   a.href = o.directUrl || downloadUrl(formatId, ext);
 
-  if (o.directUrl && o.kind === 'blob') {
+  if (o.directUrl) {
     a.addEventListener('click', async (e) => {
       e.preventDefault();
       if (busy) return;
       busy = true;
       const old = a.innerHTML;
       a.innerHTML = 'در حال آماده‌سازی…';
-      try {
-        await saveViaBlob(o.directUrl, ext);
-        a.innerHTML = 'ذخیره شد';
-        setTimeout(() => { a.innerHTML = old; }, 3000);
-      } catch {
+      const fname = (currentTitle.replace(/[\\/:*?"<>|#]+/g, ' ').trim() || 'video').slice(0, 60) + '.' + ext;
+      const ok = await downloadBlob(o.directUrl, fname).catch(() => false);
+      if (!ok) {
         a.innerHTML = old;
         window.open(o.directUrl, '_blank', 'noopener');
+        els.dlNote.textContent = 'دانلود خودکار ممکن نشد؛ فایل در تب جدید باز شد — روی ویدیو کلیک راست و «Save video as…» بزنید.';
+      } else {
+        a.innerHTML = 'ذخیره شد ✓';
+        setTimeout(() => { a.innerHTML = old; }, 3000);
       }
       busy = false;
     });
-  } else if (o.directUrl) {
-    a.target = '_blank';
-    a.rel = 'noopener';
   }
 
   row.appendChild(left);
@@ -410,28 +589,38 @@ function renderFormats(data) {
   els.formatList.replaceChildren(...rows);
 }
 
-function renderClient(url, res) {
-  const platform = guessPlatform(url);
+function downloadUrl(formatId, ext) {
+  const sp = new URLSearchParams({
+    url: currentUrl,
+    format_id: formatId,
+    filename: currentTitle,
+    ext,
+  });
+  return api('/api/download') + '?' + sp.toString();
+}
+
+function renderClient(input, res) {
+  const platform = input.platform;
   let title = '';
   let thumb = null;
-  let kind = 'open';
-
   const rows = [];
-  if (res.cobalt) {
-    title = platform === 'instagram' ? 'ویدیوی اینستاگرام' : 'ویدیوی پینترست';
-    kind = platform === 'instagram' ? 'blob' : 'open';
-    rows.push(buildRow('ویدیو (کیفیت اصلی)', 'client-video', 'mp4', null, true, false, {
-      directUrl: res.cobalt.url,
-      kind,
-      hint: 'از سرویس عمومی Cobalt',
-    }));
-  } else if (res.pin) {
+  let sourceHint = '';
+
+  if (res.pin) {
     title = res.pin.title || 'ویدیوی پینترست';
     thumb = res.pin.thumb;
-    rows.push(buildRow((res.pin.height ? res.pin.height + 'p' : 'ویدیو') + ' — MP4 مستقیم', 'client-pin', 'mp4', null, true, false, {
+    sourceHint = 'از CDN پینترست';
+    rows.push(buildRow((res.pin.height ? res.pin.height + 'p — ' : 'ویدیو — ') + 'MP4 مستقیم', 'client-pin', 'mp4', null, true, false, {
       directUrl: res.pin.videoUrl,
-      kind: 'open',
-      hint: 'از API پینترست',
+      hint: sourceHint,
+    }));
+  } else if (res.ig) {
+    title = res.ig.title || 'ویدیوی اینستاگرام';
+    thumb = res.ig.thumb;
+    sourceHint = 'از صفحه embed اینستاگرام';
+    rows.push(buildRow('ویدیو — MP4', 'client-ig', 'mp4', null, true, false, {
+      directUrl: res.ig.videoUrl,
+      hint: sourceHint,
     }));
   } else {
     return false;
@@ -457,10 +646,18 @@ function renderClient(url, res) {
   rows.push(mp3Row);
   els.formatList.replaceChildren(...rows);
 
-  els.dlNote.textContent = kind === 'blob'
-    ? 'فایل مستقیماً از CDN در مرورگر شما دانلود می‌شود؛ روی سرور هیچ چیز ذخیره نمی‌شود.'
-    : 'ویدیو در تب جدید باز می‌شود؛ برای ذخیره روی آن کلیک راست و «Save video as» بزنید.';
+  els.dlNote.textContent = 'دانلود خودکار با نوار پیشرفت از مرورگر شما انجام می‌شود؛ اگر ممکن نشد، ویدیو در تب جدید باز می‌شود تا با «Save video as» ذخیره کنید.';
 
+  // پیش‌نمایش embed فقط برای اینستاگرام
+  if (platform === 'instagram' && input.code) {
+    els.embedFrame.src = 'https://www.instagram.com/' + (input.type === 'reel' ? 'reel' : 'p') + '/' + input.code + '/embed';
+    els.embedBox.hidden = false;
+  } else {
+    els.embedBox.hidden = true;
+    els.embedFrame.src = 'about:blank';
+  }
+
+  els.altBox.hidden = true;
   els.result.hidden = false;
   return true;
 }
@@ -494,7 +691,43 @@ function render(data) {
 
   renderFormats(data);
   els.dlNote.textContent = 'فایل از طریق سرورِ همین اپ استریم می‌شود؛ ویدیو روی سرور ذخیره نمی‌شود و نیازی به نرم‌افزار دیگر نیست.';
+  els.embedBox.hidden = true;
+  els.altBox.hidden = true;
   els.result.hidden = false;
+}
+
+// ---------- پیام خطا و راه‌های جایگزین ----------
+function failWithAlternatives(input) {
+  const items = [];
+  let msg = 'پردازش لینک در مرورگر ناموفق بود.';
+  let hint = 'سرویس‌های عمومی در دسترس نیستند یا محتوای لینک خصوصی است.';
+
+  if (input.platform === 'instagram') {
+    msg = 'دانلود مستقیم این ویدیوی اینستاگرام ممکن نشد.';
+    hint = 'اینستاگرام ویدیو را فقط با کوکی لاگین به سرورها می‌دهد؛ سایت‌های دانلود مشابه هم سرور اختصاصی دارند. ویدیو را می‌توانید همین‌جا ببینید یا از سرویس‌های زیر استفاده کنید (لینک شما کپی شده):';
+    items.push(
+      { label: 'SnapInsta (سرویس تخصصی اینستاگرام)', url: 'https://snapinsta.app/', copy: true },
+      { label: 'FastDL — دانلود ریلز اینستاگرام', url: 'https://fastdl.app/', copy: true },
+      { label: 'IGram.World', url: 'https://igram.world/', copy: true },
+    );
+  } else {
+    if (input.short) {
+      msg = 'لینک کوتاه pin.it باز نشد.';
+      hint = 'سرویس‌های بازکردن لینک کوتاه موقتاً در دسترس نیستند. روی دکمه زیر بزنید تا لینک کوتاه در تب جدید باز شود، سپس آدرس کامل pinterest.com/pin/… را از نوار آدرس کپی کنید و همین‌جا وارد کنید.';
+      items.push({ label: 'بازکردن pin.it در تب جدید', url: 'https://pin.it/' + input.short });
+    } else {
+      hint = 'پروکسی‌ها موقتاً از دسترس خارج شده‌اند؛ چند لحظه بعد دوباره تلاش کنید یا از سرویس زیر استفاده کنید (لینک شما کپی شده):';
+      items.push({ label: 'PinterestDownloader (سرویس تخصصی)', url: 'https://www.pinterestdownloader.com/', copy: true });
+    }
+    items.unshift({ label: 'تلاش دوباره', url: '#' });
+  }
+  navigator.clipboard.writeText(currentUrl).catch(() => {});
+  if (input.platform === 'instagram' && input.code) {
+    els.embedFrame.src = 'https://www.instagram.com/' + (input.type === 'reel' ? 'reel' : 'p') + '/' + input.code + '/embed';
+    els.embedBox.hidden = false;
+  }
+  showError(msg, hint);
+  showAlt(items);
 }
 
 // ---------- فرم ----------
@@ -502,13 +735,21 @@ els.form.addEventListener('submit', async (e) => {
   e.preventDefault();
   if (busy) return;
   const url = els.input.value.trim();
-  if (!guessPlatform(url)) {
-    showError('لطفاً لینک اینستاگرام یا پینترست وارد کنید.', 'مثال: https://www.instagram.com/reel/… یا https://www.pinterest.com/pin/…');
+  const input = parseInput(url);
+  if (!input || (!input.code && !input.pinId && !input.short && input.platform === 'instagram')) {
+    showError('لطفاً لینک اینستاگرام یا پینترست وارد کنید.', 'مثال: https://www.instagram.com/reel/… یا https://www.pinterest.com/pin/… یا لینک کوتاه pin.it');
     return;
   }
+
   busy = true;
   els.fetch.disabled = true;
   els.fetch.textContent = 'در حال دریافت…';
+  els.result.hidden = true;
+  els.errorBox.hidden = true;
+  els.altBox.hidden = true;
+  els.embedBox.hidden = true;
+  els.loader.hidden = false;
+  currentUrl = url;
 
   try {
     if (API_BASE) {
@@ -518,21 +759,28 @@ els.form.addEventListener('submit', async (e) => {
         addHistory({ u: url, t: data.title, p: data.platform });
       }
     } else {
-      const res = await clientResolve(url);
-      const ok = res ? renderClient(url, res) : false;
+      const res = await clientResolve(url, input);
+      const ok = res ? renderClient(input, res) : false;
       if (ok) {
-        addHistory({ u: url, t: currentTitle, p: guessPlatform(url) });
+        addHistory({ u: url, t: currentTitle, p: input.platform });
       } else {
-        showError(
-          'پردازش لینک در مرورگر ناموفق بود.',
-          'سرویس‌های عمومی در دسترس نیستند، لینک خصوصی است یا پلتفرم اجازه نداده است. برای پایداری کامل، بک‌اند رایگان Railway/Render را راه بیندازید و آدرسش را در تنظیمات (چرخ‌دنده) وارد کنید — راهنما در README.',
-        );
+        failWithAlternatives(input);
       }
     }
   } finally {
     busy = false;
     els.fetch.disabled = false;
     els.fetch.textContent = 'دریافت اطلاعات';
+    els.loader.hidden = true;
+    setStatus('');
+  }
+});
+
+els.altList.addEventListener('click', (e) => {
+  const a = e.target.closest('a');
+  if (a && a.getAttribute('href') === '#') {
+    e.preventDefault();
+    els.form.requestSubmit();
   }
 });
 

@@ -342,3 +342,60 @@ body {
   .format-row { flex-direction: column; align-items: stretch; }
   .modal-actions .primary-btn { flex: 1; }
 }
+
+/* ---------- نوار پیشرفت دانلود ---------- */
+.progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.9rem;
+  color: var(--text-dim);
+}
+.progress-track {
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: var(--accent-grad);
+  transition: width 0.25s ease;
+}
+
+/* ---------- پیش‌نمایش embed ---------- */
+.embed-box h3 { margin: 0 0 10px; font-size: 1.02rem; }
+.embed-box iframe {
+  width: 100%;
+  max-width: 420px;
+  min-height: 560px;
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  background: #000;
+  display: block;
+  margin: 0 auto;
+}
+
+/* ---------- راه‌های جایگزین ---------- */
+.alt-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.alt-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--card-border);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  text-decoration: none;
+  font-size: 0.88rem;
+  transition: border-color 0.2s, background 0.2s;
+}
+.alt-btn:hover { border-color: var(--accent-b); background: rgba(214, 41, 118, 0.12); }
