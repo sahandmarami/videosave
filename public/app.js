@@ -324,9 +324,10 @@ async function resolvePinId(input) {
 }
 
 async function pinterestScrape(pinId) {
+  // فقط پاسخی می‌پذیریم که لینک MP4 واقعی دارد؛ واریانت‌های «دیوار لاگین» پینترست را دور می‌ریزیم.
   const html = await raceProxies(
     'https://www.pinterest.com/pin/' + pinId + '/',
-    (t) => /v1\.pinimg\.com\/videos\/[^"\s\\<>]+\.mp4/.test(jsUnescape(t)) || /<meta[^>]+og:title/.test(t),
+    (t) => /v1\.pinimg\.com\/videos\/[^"\s\\<>]+\.mp4/.test(jsUnescape(t)),
   ).catch(() => null);
   if (!html) return null;
   const flat = jsUnescape(html);
@@ -344,9 +345,18 @@ async function pinterestScrape(pinId) {
 async function pinterestPinResource(pinId) {
   const pinApi = 'https://www.pinterest.com/resource/PinResource/get/?data=' +
     encodeURIComponent(JSON.stringify({ options: { field_set_key: 'unauth_react_main_pin', id: pinId } }));
-  const text = await raceProxies(pinApi, (t) => {
-    try { return !!(JSON.parse(t).resource_response); } catch { return false; }
-  }, 25000).catch(() => null);
+  // هدر PWS فقط توسط پروکسی‌هایی که هدر را فوروارد می‌کنند عبور می‌کند؛ بقیه رد می‌شوند.
+  const text = await Promise.any(RAW_PROXIES.map(async (p) => {
+    const r = await fetch(p.wrap(pinApi), {
+      signal: AbortSignal.timeout(22000),
+      headers: { Accept: 'application/json', 'X-Pinterest-PWS-Handler': 'www/[username].js' },
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const t = await r.text();
+    const d = JSON.parse(t);
+    if (!(d && d.resource_response && d.resource_response.data)) throw new Error('بدون داده');
+    return t;
+  })).catch(() => null);
   if (!text) return null;
   try {
     const d = JSON.parse(text);
