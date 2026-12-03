@@ -472,7 +472,8 @@ async function downloadBlob(mediaUrl, filename) {
     try {
       els.progressLabel.textContent = 'دانلود از طریق ' + p.name + '…';
       const r = await fetch(p.wrap(mediaUrl), { signal: AbortSignal.timeout(300000) });
-      if (!r.ok) continue;
+      const ct = (r.headers.get('content-type') || '').toLowerCase();
+      if (!r.ok || ct.includes('text/html')) continue; // پاسخ خطای پروکسی را به‌عنوان ویدیو ذخیره نکن
       const total = parseInt(r.headers.get('content-length') || '0', 10);
       if (!r.body) {
         const b = await r.blob();
