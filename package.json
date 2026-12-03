@@ -1,0 +1,21 @@
+{
+  "name": "instagram-pinterest-downloader",
+  "version": "1.0.0",
+  "description": "وب‌اپ دانلود ویدیوی اینستاگرام و پینترست با yt-dlp — رابط فارسی RTL، بک‌اند Node.js بدون وابستگی",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "instagram",
+    "pinterest",
+    "video-downloader",
+    "yt-dlp",
+    "persian"
+  ],
+  "license": "MIT",
+  "homepage": "https://sahandmarami.github.io/videosave/"
+}

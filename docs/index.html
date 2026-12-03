@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="دانلود ویدیوی اینستاگرام و پینترست با انتخاب کیفیت و خروجی MP3">
+  <title>ویدیوسَیو — دانلود ویدیوی اینستاگرام و پینترست</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23e60023'/%3E%3Cstop offset='1' stop-color='%238a3ab9'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='8' fill='url(%23g)'/%3E%3Cpath d='M16 7v10m0 0l-4-4m4 4l4-4' stroke='%23fff' stroke-width='2.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M9 22h14' stroke='%23fff' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="glow glow-1" aria-hidden="true"></div>
+  <div class="glow glow-2" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <defs>
+          <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#e60023"/>
+            <stop offset="1" stop-color="#8a3ab9"/>
+          </linearGradient>
+        </defs>
+        <rect width="32" height="32" rx="8" fill="url(#lg)"/>
+        <path d="M16 7v10m0 0l-4-4m4 4l4-4" stroke="#fff" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M9 22h14" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>
+      </svg>
+      <span class="brand-name">ویدیوسَیو</span>
+    </div>
+    <button id="settingsBtn" class="icon-btn" type="button" title="تنظیمات بک‌اند" aria-label="تنظیمات">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="3.2"/>
+        <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.09a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.09a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1Z"/>
+      </svg>
+    </button>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <h1>ویدیوی <span class="ig">اینستاگرام</span> و <span class="pin">پینترست</span> را دانلود کنید</h1>
+      <p class="sub">لینک پست، ریلز یا پین را بچسبانید؛ کاور، لیست کیفیت‌ها و خروجی MP3 را ببینید و دانلود کنید.</p>
+    </section>
+
+    <form id="urlForm" class="card input-card" autocomplete="off">
+      <div class="url-row">
+        <input id="urlInput" type="url" inputmode="url" dir="ltr" spellcheck="false"
+               placeholder="https://www.pinterest.com/pin/... یا https://www.instagram.com/reel/..." required>
+        <button id="pasteBtn" type="button" class="ghost-btn">چسباندن</button>
+      </div>
+      <button id="fetchBtn" type="submit" class="primary-btn">دریافت اطلاعات</button>
+      <p class="mode-note" id="modeNote">حالت استاتیک (مثل GitHub Pages): پردازش لینک در مرورگر شما با سرویس‌های عمومی انجام می‌شود؛ برای کیفیت‌ها و خروجی MP3 کامل، بک‌اند خودتان را در تنظیمات وارد کنید.</p>
+    </form>
+
+    <div id="history" class="history" hidden>
+      <div class="history-head">
+        <span>لینک‌های اخیر</span>
+        <button id="clearHistory" type="button" class="link-btn">پاک‌کردن</button>
+      </div>
+      <div id="historyList" class="history-list"></div>
+    </div>
+
+    <div id="loader" class="card loader" hidden>
+      <div class="spinner" aria-hidden="true"></div>
+      <div class="loader-text">
+        <strong>در حال دریافت اطلاعات ویدیو…</strong>
+        <span>ممکن است چند ثانیه طول بکشد.</span>
+      </div>
+    </div>
+
+    <div id="errorBox" class="card error-box" hidden>
+      <strong>خطا</strong>
+      <p id="errorMsg" dir="auto"></p>
+      <p id="errorHint" class="hint" hidden></p>
+    </div>
+
+    <section id="result" class="card result" hidden>
+      <div class="result-main">
+        <img id="thumb" alt="کاور ویدیو" loading="lazy">
+        <div class="result-info">
+          <h2 id="videoTitle"></h2>
+          <div class="badges">
+            <span id="platformBadge" class="badge"></span>
+            <span id="durationBadge" class="badge subtle" hidden></span>
+            <span id="uploaderBadge" class="badge subtle" hidden></span>
+          </div>
+        </div>
+      </div>
+      <h3>انتخاب کیفیت</h3>
+      <div id="formatList" class="format-list"></div>
+      <p class="dl-note" id="dlNote">فایل از طریق سرورِ همین اپ استریم می‌شود؛ ویدیو روی سرور ذخیره نمی‌شود و نیازی به نرم‌افزار دیگر نیست.</p>
+    </section>
+
+    <noscript>
+      <div class="card error-box">برای استفاده از این ابزار باید جاوااسکریپت مرورگر فعال باشد.</div>
+    </noscript>
+  </main>
+
+  <footer class="foot">
+    <p>فقط محتوایی را دانلود کنید که مالک آن هستید یا اجازه گرفتن آن را دارید؛ دانلود ویدیوی دیگران ممکن است قوانین پلتفرم و کپی‌رایت را نقض کند.</p>
+    <p class="small">ساخته‌شده با Node.js و yt-dlp — بدون ذخیره‌سازی ویدیو روی سرور</p>
+  </footer>
+
+  <dialog id="settingsModal" class="modal">
+    <div class="modal-body">
+      <h3>تنظیمات بک‌اند</h3>
+      <p class="hint">اگر فرانت‌اند را جدا از بک‌اند میزبانی می‌کنید (مثلاً روی GitHub Pages)، آدرس سرور را اینجا وارد کنید؛ در غیر این صورت خالی بگذارید.</p>
+      <input id="apiBaseInput" dir="ltr" spellcheck="false" placeholder="https://your-app.up.railway.app">
+      <p id="healthStatus" class="hint" hidden></p>
+      <div class="modal-actions">
+        <button id="testApiBtn" type="button" class="ghost-btn">تست اتصال</button>
+        <button id="saveApiBtn" type="button" class="primary-btn">ذخیره</button>
+        <button type="button" class="link-btn" id="closeModal">بستن</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>

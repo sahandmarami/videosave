@@ -1,0 +1,15 @@
+# دیپلوی روی Render با Docker — Render این فایل را خودکار می‌خواند
+services:
+  - type: web
+    name: videosave
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: COOKIES_FILE
+        sync: false
+      - key: COOKIES_CONTENT
+        sync: false
+      - key: PROXY
+        sync: false
