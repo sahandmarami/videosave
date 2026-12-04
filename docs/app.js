@@ -48,6 +48,15 @@ let busy = false;
 
 const api = (p) => API_BASE + p;
 
+// پشتیبانی از مرورگرهای قدیمی‌تر برای تایم‌اوت
+if (typeof AbortSignal !== 'undefined' && !AbortSignal.timeout) {
+  AbortSignal.timeout = (ms) => {
+    const c = new AbortController();
+    setTimeout(() => c.abort(), ms);
+    return c.signal;
+  };
+}
+
 // ---------- ابزارها ----------
 function htmlUnescape(s) {
   const ta = document.createElement('textarea');
@@ -78,7 +87,8 @@ function parseInput(url) {
     return { platform: 'pinterest' };
   }
   if (h.includes('pinterest')) {
-    const m = u.pathname.match(/\/pin\/(\d{5,25})/);
+    // هم پین با شناسه خالی (/pin/12345/) و هم با نامک (/pin/some-slug--12345/ یا /pin/12345/sent/)
+    const m = u.pathname.match(/\/pin\/(?:[^/]*--)?(\d{5,25})/);
     if (m) return { platform: 'pinterest', pinId: m[1] };
     return { platform: 'pinterest' };
   }
@@ -170,9 +180,27 @@ els.clearHistory.addEventListener('click', () => {
   renderHistory();
 });
 
-// ---------- وضعیت مراحل ----------
+// ---------- وضعیت مراحل (با شمارش ثانیه) ----------
+let statusBase = '';
+let statusTimer = null;
+let resolveStart = 0;
+
 function setStatus(text) {
-  els.statusLine.textContent = text || '';
+  statusBase = text || '';
+  els.statusLine.textContent = statusBase;
+}
+
+function startTicker() {
+  resolveStart = Date.now();
+  stopTicker();
+  statusTimer = setInterval(() => {
+    const s = Math.round((Date.now() - resolveStart) / 1000);
+    els.statusLine.textContent = statusBase ? statusBase + ' (' + s + ' ثانیه)' : '';
+  }, 1000);
+}
+
+function stopTicker() {
+  if (statusTimer) { clearInterval(statusTimer); statusTimer = null; }
 }
 
 // ---------- حالت API (بک‌اند شخصی) ----------
@@ -212,19 +240,19 @@ async function resolveUrl(url) {
 
 // ---------- حالت بدون سرور (GitHub Pages) ----------
 // همان کاری که سایت‌های مشابه می‌کنند، فقط در مرورگر:
-//   ۱) لینک کوتاه pin.it با سرویس unshorten باز می‌شود
+//   ۱) لینک کوتاه pin.it مستقیماً از طریق پروکسی‌ها خوانده می‌شود (پروکسی ریدایرکت را خودش دنبال می‌کند)
 //   ۲) صفحه پین / صفحه embed اینستاگرام از طریق چند پروکسی CORS موازی خوانده می‌شود
 //   ۳) لینک مستقیم MP4 از داخل HTML استخراج و با نوار پیشرفت دانلود می‌شود
-// نکته: cobalt از مرورگر قابل استفاده نیست (preflight CORS ندارد)؛ فقط بک‌اند شخصی.
+// سقف کل پردازش ۷۵ ثانیه است تا هیچ‌وقت در «در حال دریافت» گیر نکنید.
 const RAW_PROXIES = [
   { name: 'allorigins', wrap: (u) => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u) },
   { name: 'codetabs', wrap: (u) => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u) },
-  { name: 'cors.eu.org', wrap: (u) => 'https://cors.eu.org/' + u },
   { name: 'cors.lol', wrap: (u) => 'https://api.cors.lol/?url=' + encodeURIComponent(u) },
+  { name: 'cors.eu.org', wrap: (u) => 'https://cors.eu.org/' + u },
   { name: 'cors-workers', wrap: (u) => 'https://test.cors.workers.dev/?' + u },
-  { name: 'thingproxy', wrap: (u) => 'https://thingproxy.freeboard.io/fetch/' + u },
   { name: 'allorigins-json', wrap: (u) => 'https://api.allorigins.win/get?url=' + encodeURIComponent(u), json: true },
   { name: 'whateverorigin', wrap: (u) => 'https://whateverorigin.org/get?url=' + encodeURIComponent(u), json: true },
+  { name: 'thingproxy', wrap: (u) => 'https://thingproxy.freeboard.io/fetch/' + u },
 ];
 
 const FAST_PROXY_KEY = 'videosave_fast_proxy';
@@ -240,10 +268,12 @@ function fastProxy() {
 }
 
 // یک URL را از طریق همه پروکسی‌ها «موازی» می‌خواند؛ اولین پاسخ معتبر برنده است.
-// اگر همه شکست خوردند، یک بار دیگر (پس از مکث کوتاه) از اول تلاش می‌کنیم؛
-// چون ۵xx شدن لحظه‌ای این سرویس‌ها معمولاً چند ثانیه‌ای رفع می‌شود.
+// سقف کل: اگر مهلت global گذشته باشد دیگر دور تلاش دوباره نمی‌زنیم.
+const RESOLVE_DEADLINE_MS = 75000;
+let resolveDeadlineAt = 0;
+
 function raceProxiesOnce(target, validate, timeoutMs) {
-  const t = timeoutMs || 32000;
+  const t = timeoutMs || 15000;
   const order = [];
   const fp = fastProxy();
   if (fp) order.push(fp);
@@ -270,7 +300,9 @@ async function raceProxies(target, validate, timeoutMs) {
   try {
     return await raceProxiesOnce(target, validate, timeoutMs);
   } catch {
-    await new Promise((r) => setTimeout(r, 2500));
+    // تلاش دوباره فقط تا وقتی به سقف کل زمان نرسیده‌ایم
+    if (Date.now() > resolveDeadlineAt) throw new Error('مهلت تمام شد');
+    await new Promise((r) => setTimeout(r, 1500));
     return raceProxiesOnce(target, validate, timeoutMs);
   }
 }
@@ -279,7 +311,8 @@ async function raceProxies(target, validate, timeoutMs) {
 function pickBestPinVideo(urls) {
   const list = [...new Set(urls)]
     .map((u) => {
-      const m = u.match(/_(\d{3,4})[wp]\.mp4/) || u.match(/_(\d{3,4})[wp]_/);
+      // دو الگو: …_720p.mp4 و /videos/iht/720p/…
+      const m = u.match(/_(\d{3,4})[wp]\.mp4/) || u.match(/\/videos\/[a-z0-9]+\/(\d{3,4})p\//) || u.match(/_(\d{3,4})[wp]_/);
       return { url: u, q: m ? parseInt(m[1], 10) : 0 };
     })
     .filter((v) => v.url && !/_audio/.test(v.url) && /\.mp4($|\?)/.test(v.url));
@@ -294,43 +327,7 @@ function metaFromHtml(html, prop) {
   return m ? htmlUnescape(m[1]) : null;
 }
 
-// لینک کوتاه pin.it → شناسه کامل پین
-async function resolvePinId(input) {
-  if (input.pinId) return input.pinId;
-  if (!input.short) return null;
-
-  setStatus('بازکردن لینک کوتاه pin.it…');
-  try {
-    const r = await fetch('https://unshorten.me/s/https://pin.it/' + input.short, {
-      signal: AbortSignal.timeout(15000),
-    });
-    if (r.ok) {
-      const txt = await r.text();
-      const m = txt.match(/pin\/(\d{5,25})/);
-      if (m) return m[1];
-    }
-  } catch { /* از طریق پروکسی تلاش می‌کنیم */ }
-
-  const text = await raceProxies(
-    'https://api.pinterest.com/url_shortener/' + input.short + '/redirect/',
-    (t) => /pin\/\d{5,25}/.test(t) || /v1\.pinimg\.com/.test(t),
-    20000,
-  ).catch(() => null);
-  if (text) {
-    const m = text.match(/pin\/(\d{5,25})/);
-    if (m) return m[1];
-  }
-  return null;
-}
-
-async function pinterestScrape(pinId) {
-  // فقط پاسخی می‌پذیریم که لینک MP4 واقعی دارد؛ واریانت‌های «دیوار لاگین» پینترست را دور می‌ریزیم.
-  const html = await raceProxies(
-    'https://www.pinterest.com/pin/' + pinId + '/',
-    (t) => /v1\.pinimg\.com\/videos\/[^"\s\\<>]+\.mp4/.test(jsUnescape(t)),
-  ).catch(() => null);
-  if (!html) return null;
-  const flat = jsUnescape(html);
+function extractPinVideos(flat) {
   const videos = [...flat.matchAll(/https:\/\/v1\.pinimg\.com\/videos\/[^"\s\\<>]+\.mp4/g)].map((m) => m[0]);
   const best = pickBestPinVideo(videos);
   if (!best) return null;
@@ -342,13 +339,23 @@ async function pinterestScrape(pinId) {
   };
 }
 
+async function pinterestScrape(pinId) {
+  // فقط پاسخی می‌پذیریم که لینک MP4 واقعی دارد؛ واریانت‌های «دیوار لاگین» پینترست را دور می‌ریزیم.
+  const html = await raceProxies(
+    'https://www.pinterest.com/pin/' + pinId + '/',
+    (t) => /v1\.pinimg\.com\/videos\/[^"\s\\<>]+\.mp4/.test(jsUnescape(t)),
+  ).catch(() => null);
+  if (!html) return null;
+  return extractPinVideos(jsUnescape(html));
+}
+
 async function pinterestPinResource(pinId) {
   const pinApi = 'https://www.pinterest.com/resource/PinResource/get/?data=' +
     encodeURIComponent(JSON.stringify({ options: { field_set_key: 'unauth_react_main_pin', id: pinId } }));
   // هدر PWS فقط توسط پروکسی‌هایی که هدر را فوروارد می‌کنند عبور می‌کند؛ بقیه رد می‌شوند.
   const text = await Promise.any(RAW_PROXIES.map(async (p) => {
     const r = await fetch(p.wrap(pinApi), {
-      signal: AbortSignal.timeout(22000),
+      signal: AbortSignal.timeout(20000),
       headers: { Accept: 'application/json', 'X-Pinterest-PWS-Handler': 'www/[username].js' },
     });
     if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -382,16 +389,55 @@ async function pinterestPinResource(pinId) {
 }
 
 async function pinterestResolve(input) {
-  const pinId = await resolvePinId(input);
-  if (!pinId) return null;
-  return (await pinterestScrape(pinId)) || (await pinterestPinResource(pinId));
+  // ۱) لینک کوتاه pin.it — مستقیماً از طریق پروکسی‌ها (پروکسی ریدایرکت را سمت خودش دنبال می‌کند؛
+  //    پاسخ هم شناسه پین و هم لینک ویدیو را می‌تواند داشته باشد — یک مرحله به‌جای دو مرحله)
+  if (input.short) {
+    setStatus('بازکردن لینک کوتاه pin.it از طریق پروکسی‌ها…');
+    const html = await raceProxies('https://pin.it/' + input.short, (t) => {
+      const f = jsUnescape(t);
+      return /v1\.pinimg\.com\/videos\/[^"\s\\<>]+\.mp4/.test(f) || /\/pin\/(?:[^"\s\/]*--)?\d{5,25}/.test(f);
+    }, 15000).catch(() => null);
+    if (html) {
+      const flat = jsUnescape(html);
+      const got = extractPinVideos(flat);
+      if (got) return got;
+      const m = flat.match(/\/pin\/(?:[^"'\s/]*--)?(\d{5,25})/);
+      if (m) input = { platform: 'pinterest', pinId: m[1] };
+    }
+    if (!input.pinId) {
+      // ۲) مسیر پشتیبان: API کوتاه‌کننده خود پینترست از طریق پروکسی‌ها
+      const text = await raceProxies(
+        'https://api.pinterest.com/url_shortener/' + input.short + '/redirect/',
+        (t) => {
+          const f = jsUnescape(t);
+          return /pin\/\d{5,25}/.test(f) || /v1\.pinimg\.com/.test(f);
+        },
+        15000,
+      ).catch(() => null);
+      if (text) {
+        const f = jsUnescape(text);
+        const m = f.match(/\/pin\/(?:[^"'\s/]*--)?(\d{5,25})/);
+        if (m) input = { platform: 'pinterest', pinId: m[1] };
+      }
+    }
+    if (!input.pinId) return null;
+  }
+
+  // ۳) دو مسیر به‌صورت موازی: HTML صفحه پین + API رسمی داخلی پینترست
+  setStatus('خواندن صفحه پین از طریق پروکسی‌ها…');
+  const [scrape, resource] = await Promise.all([
+    pinterestScrape(input.pinId).catch(() => null),
+    pinterestPinResource(input.pinId).catch(() => null),
+  ]);
+  return scrape || resource;
 }
 
 // ---------- اینستاگرام ----------
-function igExtractFromEmbed(html) {
+function igExtractFromHtml(html) {
   const flat = jsUnescape(html);
   let videoUrl = null;
-  let m = flat.match(/"video_url"\s*:\s*"([^"]+)"/);
+  let m = flat.match(/"video_url"\s*:\s*"([^"]+)"/) ||
+          flat.match(/"(?:playable_url|playable_url_quality_hd)"\s*:\s*"([^"]+)"/);
   if (m) videoUrl = m[1];
   if (!videoUrl) {
     m = flat.match(/"video_versions"\s*:\s*\[[\s\S]{0,400}?"url"\s*:\s*"([^"]+)"/);
@@ -414,45 +460,58 @@ async function instagramResolve(input, fullUrl) {
   const path = input.type === 'reel' ? 'reel' : 'p';
 
   // ۱) صفحه embed عمومی اینستاگرام (گاهی داده ویدیو داخلش هست)
-  setStatus('خواندن صفحه اینستاگرام از طریق پروکسی‌ها…');
+  setStatus('خواندن صفحه embed اینستاگرام از طریق پروکسی‌ها…');
   const embed = await raceProxies(
     'https://www.instagram.com/' + path + '/' + input.code + '/embed/captioned/',
-    (t) => /video_url|video_versions|og:video/.test(jsUnescape(t)),
-    25000,
+    (t) => /video_url|video_versions|playable_url|og:video/.test(jsUnescape(t)),
+    15000,
   ).catch(() => null);
   if (embed) {
-    const got = igExtractFromEmbed(embed);
+    const got = igExtractFromHtml(embed);
     if (got) return got;
   }
 
   // ۲) سرویس‌های og-proxy اینستاگرام
+  setStatus('تلاش با سرویس‌های واسط اینستاگرام…');
   for (const host of ['www.ddinstagram.com', 'www.kkinstagram.com']) {
     const html = await raceProxies(
       'https://' + host + '/' + path + '/' + input.code + '/',
       (t) => /og:video|video_url|playable_url/.test(jsUnescape(t)),
-      20000,
+      15000,
     ).catch(() => null);
     if (!html) continue;
-    const flat = jsUnescape(html);
-    const m = flat.match(/og:video(?:\s*:\s*[a-z_]*url)?[^>]+content="([^"]+)"/) ||
-              flat.match(/"(?:video_url|playable_url)"\s*:\s*"([^"]+)"/);
-    if (m && m[1]) {
-      return {
-        videoUrl: htmlUnescape(m[1]),
-        title: metaFromHtml(flat, 'og:title') || 'ویدیوی اینستاگرام',
-        thumb: metaFromHtml(flat, 'og:image'),
-      };
-    }
+    const got = igExtractFromHtml(html);
+    if (got) return got;
+  }
+
+  // ۳) خود صفحه پست از طریق پروکسی‌ها (گاهی og:video به درخواست‌های غیرمرورگری داده می‌شود)
+  setStatus('خواندن صفحه پست اینستاگرام…');
+  const full = await raceProxies(
+    'https://www.instagram.com/' + path + '/' + input.code + '/',
+    (t) => /og:video|"video_url"|playable_url/.test(jsUnescape(t)),
+    15000,
+  ).catch(() => null);
+  if (full) {
+    const got = igExtractFromHtml(full);
+    if (got) return got;
   }
   return null;
 }
 
 // ---------- رزولوشن کلاینت ----------
 async function clientResolve(url, input) {
-  if (input.platform === 'pinterest') {
-    return { pin: await pinterestResolve(input) };
+  resolveDeadlineAt = Date.now() + RESOLVE_DEADLINE_MS;
+  startTicker();
+  try {
+    const work = (input.platform === 'pinterest')
+      ? pinterestResolve(input)
+      : instagramResolve(input, url);
+    const deadline = new Promise((_, rej) =>
+      setTimeout(() => rej(new Error('زمان پردازش تمام شد')), RESOLVE_DEADLINE_MS));
+    return await Promise.race([work, deadline]);
+  } finally {
+    stopTicker();
   }
-  return { ig: await instagramResolve(input, url) };
 }
 
 // ---------- دانلود از طریق پروکسی با نوار پیشرفت ----------
@@ -708,12 +767,16 @@ function render(data) {
 }
 
 // ---------- پیام خطا و راه‌های جایگزین ----------
-function failWithAlternatives(input) {
+function failWithAlternatives(input, opts) {
+  const o = opts || {};
   const items = [];
   let msg = 'پردازش لینک در مرورگر ناموفق بود.';
   let hint = 'سرویس‌های عمومی در دسترس نیستند یا محتوای لینک خصوصی است.';
 
-  if (input.platform === 'instagram') {
+  if (o.timeout) {
+    msg = 'زمان پردازش تمام شد (' + Math.round(RESOLVE_DEADLINE_MS / 1000) + ' ثانیه) و پروکسی‌های عمومی پاسخ ندادند.';
+    hint = 'این سرویس‌های رایگان گاهی شلوغ یا موقتاً قطع می‌شوند؛ یک‌بار «تلاش دوباره» بزنید، اگر باز نشد چند دقیقه بعد امتحان کنید.';
+  } else if (input.platform === 'instagram') {
     msg = 'دانلود مستقیم این ویدیوی اینستاگرام ممکن نشد.';
     hint = 'اینستاگرام ویدیو را فقط با کوکی لاگین به سرورها می‌دهد؛ سایت‌های دانلود مشابه هم سرور اختصاصی دارند. ویدیو را می‌توانید همین‌جا ببینید یا از سرویس‌های زیر استفاده کنید (لینک شما کپی شده):';
     items.push(
@@ -721,17 +784,16 @@ function failWithAlternatives(input) {
       { label: 'FastDL — دانلود ریلز اینستاگرام', url: 'https://fastdl.app/', copy: true },
       { label: 'IGram.World', url: 'https://igram.world/', copy: true },
     );
+  } else if (input.short && !o.gotFull) {
+    msg = 'لینک کوتاه pin.it باز نشد.';
+    hint = 'پروکسی‌های عمومی موقتاً در دسترس نیستند. روی دکمه زیر بزنید تا لینک کوتاه در تب جدید باز شود، سپس آدرس کامل pinterest.com/pin/… را از نوار آدرس کپی کنید و همین‌جا وارد کنید.';
+    items.push({ label: 'بازکردن pin.it در تب جدید', url: 'https://pin.it/' + input.short });
   } else {
-    if (input.short) {
-      msg = 'لینک کوتاه pin.it باز نشد.';
-      hint = 'سرویس‌های بازکردن لینک کوتاه موقتاً در دسترس نیستند. روی دکمه زیر بزنید تا لینک کوتاه در تب جدید باز شود، سپس آدرس کامل pinterest.com/pin/… را از نوار آدرس کپی کنید و همین‌جا وارد کنید.';
-      items.push({ label: 'بازکردن pin.it در تب جدید', url: 'https://pin.it/' + input.short });
-    } else {
-      hint = 'پروکسی‌ها موقتاً از دسترس خارج شده‌اند؛ چند لحظه بعد دوباره تلاش کنید یا از سرویس زیر استفاده کنید (لینک شما کپی شده):';
-      items.push({ label: 'PinterestDownloader (سرویس تخصصی)', url: 'https://www.pinterestdownloader.com/', copy: true });
-    }
-    items.unshift({ label: 'تلاش دوباره', url: '#' });
+    hint = 'پروکسی‌ها موقتاً از دسترس خارج شده‌اند؛ چند لحظه بعد دوباره تلاش کنید یا از سرویس زیر استفاده کنید (لینک شما کپی شده):';
+    items.push({ label: 'PinterestDownloader (سرویس تخصصی)', url: 'https://www.pinterestdownloader.com/', copy: true });
   }
+  items.unshift({ label: 'تلاش دوباره', url: '#' });
+  hint += ' راه مطمئن همیشگی: بک‌اند شخصی رایگان (Railway/Render) راه بیندازید و آدرسش را در تنظیمات (چرخ‌دنده بالا) وارد کنید — راهنما در README هست.';
   navigator.clipboard.writeText(currentUrl).catch(() => {});
   if (input.platform === 'instagram' && input.code) {
     els.embedFrame.src = 'https://www.instagram.com/' + (input.type === 'reel' ? 'reel' : 'p') + '/' + input.code + '/embed';
@@ -770,7 +832,13 @@ els.form.addEventListener('submit', async (e) => {
         addHistory({ u: url, t: data.title, p: data.platform });
       }
     } else {
-      const res = await clientResolve(url, input);
+      let res = null;
+      try {
+        res = await clientResolve(url, input);
+      } catch (err) {
+        failWithAlternatives(input, { timeout: true });
+        return;
+      }
       const ok = res ? renderClient(input, res) : false;
       if (ok) {
         addHistory({ u: url, t: currentTitle, p: input.platform });
